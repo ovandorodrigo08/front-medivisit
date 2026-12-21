@@ -553,6 +553,7 @@ async function guardarPaciente() {
     habitacion:      document.getElementById("paciente-habitacion").value,
     cama:            document.getElementById("paciente-cama").value,
     alergias:        document.getElementById("paciente-alergias").value,
+    notas:           document.getElementById("paciente-notas").value,
   };
   try {
     const res = await fetch(`${API_URL}/pacientes`, {
@@ -1492,6 +1493,7 @@ const CAMPOS_PACIENTE = {
   habitacion: 'paciente-habitacion',
   cama: 'paciente-cama',
   alergias: 'paciente-alergias',
+  notas: 'paciente-notas',
 };
 
 let pacienteExistenteId = null;
@@ -1563,13 +1565,11 @@ guardarPaciente = async function () {
   ]);
   if (!ok) return;
 
-  const existente = pacientes.find(p => p.id === pacienteExistenteId) || {};
   const datos = {};
   Object.entries(CAMPOS_PACIENTE).forEach(([campo, id]) => {
     datos[campo] = document.getElementById(id).value;
   });
   datos.nombre = datos.nombre.trim();
-  datos.notas = existente.notas || '';
 
   try {
     const res = await fetch(`${API_URL}/pacientes/${pacienteExistenteId}`, {
