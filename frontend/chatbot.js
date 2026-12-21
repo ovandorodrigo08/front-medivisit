@@ -33,7 +33,7 @@
     <div class="chat-titulo">Asistente MediVisit</div>
     <div class="chat-mensajes"></div>
     <form class="chat-form">
-      <input type="text" placeholder="Escribí tu consulta..." maxlength="120" autocomplete="off">
+      <input type="text" placeholder="Escribí tu consulta..." maxlength="300" autocomplete="off">
       <button type="submit">Enviar</button>
     </form>`;
   document.body.append(boton, caja);
@@ -66,7 +66,8 @@
 • ¿Dónde está [nombre del paciente]?
 • ¿Cómo saco el informe semanal?`;
 
-  function responder(consulta) {
+  // Preguntas sobre datos: se responden en el navegador, sin enviarlas a la IA
+  function responderDatos(consulta) {
     const t = limpiar(consulta);
 
     if (t.startsWith('donde esta')) {
@@ -78,16 +79,24 @@
         .map(p => `${p.nombre}: habitación ${p.habitacion || 'sin asignar'}, cama ${p.cama || 'sin asignar'}.`)
         .join('\n');
     }
+    if (t.includes('cuant') && t.includes('hoy') && t.includes('visit'))
+      return `Hoy hay ${visitas.filter(v => v.fecha === hoy()).length} visita(s) registradas.`;
+    if (/cuant[oa]s (pacientes|visitas) (hay|tengo|estan)/.test(t)) {
+      return t.includes('pacientes')
+        ? `Hay ${pacientes.length} paciente(s) registrados.`
+        : `Hay ${visitas.length} visita(s) registradas en total.`;
+    }
+    return null;
+  }
+
+  // Respuestas fijas: se usan si la IA no está disponible
+  function responderFijo(consulta) {
+    const t = limpiar(consulta);
+
     if (t.includes('informe'))
       return 'Entrá a "Informe Semanal" en el menú. Elegí la semana y descargá el PDF.';
-    if (t.includes('cuant') && t.includes('paciente') && !t.includes('visitante'))
-      return `Hay ${pacientes.length} paciente(s) registrados.`;
-    if (t.includes('hoy'))
-      return `Hoy hay ${visitas.filter(v => v.fecha === hoy()).length} visita(s) registradas.`;
     if (t.includes('cuant') && (t.includes('visitante') || t.includes('permit')))
       return 'Se permiten 2 visitantes al mismo tiempo por paciente. Cuando termina una visita, se libera el lugar.';
-    if (t.includes('cuant') && t.includes('visita'))
-      return `Hay ${visitas.length} visita(s) registradas en total.`;
     if (t.includes('paciente'))
       return 'Entrá a "Pacientes", tocá "Nuevo Paciente", completá los datos con * y presioná Guardar.';
     if (t.includes('visita'))
@@ -103,13 +112,42 @@
     if (abrir) entrada.focus();
   });
 
-  caja.querySelector('form').addEventListener('submit', e => {
+  let historial = []; // solo lo conversado con la IA
+
+  async function responderIA(pregunta) {
+    const res = await fetch(`${API_URL}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pregunta, historial })
+    });
+    if (!res.ok) throw new Error('sin IA');
+    const { respuesta } = await res.json();
+    historial.push({ rol: 'yo', texto: pregunta }, { rol: 'bot', texto: respuesta });
+    historial = historial.slice(-6);
+    return respuesta;
+  }
+
+  caja.querySelector('form').addEventListener('submit', async e => {
     e.preventDefault();
     const texto = entrada.value.trim();
     if (!texto) return;
     agregar(texto, 'chat-yo');
     entrada.value = '';
-    agregar(responder(texto), 'chat-bot');
+
+    const local = responderDatos(texto);
+    if (local) return agregar(local, 'chat-bot');
+
+    const enviar = caja.querySelector('form button');
+    enviar.disabled = true;
+    agregar('Escribiendo...', 'chat-bot');
+    const espera = mensajes.lastChild;
+    try {
+      espera.textContent = await responderIA(texto);
+    } catch (err) {
+      espera.textContent = responderFijo(texto);
+    }
+    enviar.disabled = false;
+    mensajes.scrollTop = mensajes.scrollHeight;
   });
 
   // Solo se muestra con la sesión iniciada; al salir se borra la conversación
@@ -118,6 +156,7 @@
     boton.style.display = activo ? 'block' : 'none';
     caja.style.display = 'none';
     mensajes.replaceChildren();
+    historial = [];
     if (activo) agregar('¡Hola! Soy el asistente de MediVisit.\n' + AYUDA, 'chat-bot');
   });
 })();
