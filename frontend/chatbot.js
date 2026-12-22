@@ -5,20 +5,20 @@
 (() => {
   const estilo = document.createElement('style');
   estilo.textContent = `
-    .chat-boton { position:fixed; right:20px; bottom:20px; z-index:900; width:56px; height:56px;
-      border:0; border-radius:50%; background:var(--blue); color:#fff; font-size:26px;
-      cursor:pointer; box-shadow:var(--shadow-lg); display:none; }
-    .chat-caja { position:fixed; right:20px; bottom:86px; z-index:900; width:320px; max-width:calc(100vw - 40px);
+    .chat-boton { position:fixed; right:20px; bottom:20px; z-index:10000; width:56px; height:56px;
+      border:0; border-radius:50%; background:#3b82f6; color:#fff; font-size:26px;
+      cursor:pointer; box-shadow:0 10px 25px rgba(0,0,0,0.25); display:block; }
+    .chat-caja { position:fixed; right:20px; bottom:86px; z-index:10000; width:320px; max-width:calc(100vw - 40px);
       height:420px; max-height:calc(100vh - 110px); background:#fff; border:1px solid var(--border);
       border-radius:var(--radius-lg); box-shadow:var(--shadow-lg); display:none; flex-direction:column; overflow:hidden; }
-    .chat-titulo { background:var(--blue); color:#fff; padding:12px 16px; font-weight:600; }
+    .chat-titulo { background:#3b82f6; color:#fff; padding:12px 16px; font-weight:600; }
     .chat-mensajes { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
     .chat-msg { max-width:85%; padding:8px 12px; border-radius:12px; font-size:13px; white-space:pre-line; }
-    .chat-bot { background:#f3f4f6; color:var(--text-primary); align-self:flex-start; }
-    .chat-yo  { background:var(--blue); color:#fff; align-self:flex-end; }
-    .chat-form { display:flex; gap:8px; padding:10px; border-top:1px solid var(--border); }
-    .chat-form input { flex:1; min-width:0; border:1px solid var(--border); border-radius:var(--radius-md); padding:8px 10px; }
-    .chat-form button { border:0; border-radius:var(--radius-md); background:var(--blue); color:#fff; padding:8px 12px; cursor:pointer; }
+    .chat-bot { background:#f3f4f6; color:#111827; align-self:flex-start; }
+    .chat-yo  { background:#3b82f6; color:#fff; align-self:flex-end; }
+    .chat-form { display:flex; gap:8px; padding:10px; border-top:1px solid #e5e7eb; }
+    .chat-form input { flex:1; min-width:0; border:1px solid #e5e7eb; border-radius:8px; padding:8px 10px; }
+    .chat-form button { border:0; border-radius:8px; background:#3b82f6; color:#fff; padding:8px 12px; cursor:pointer; }
   `;
   document.head.appendChild(estilo);
 
@@ -57,6 +57,15 @@
     return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   }
 
+  let sesionIniciada = false;
+
+  const AYUDA_LOGIN = `Puedo ayudarte con:
+• ¿Cómo creo una cuenta?
+• ¿Cómo inicio sesión?
+• No me llegó el correo de verificación
+• Olvidé mi contraseña
+• ¿Para qué sirve MediVisit?`;
+
   const AYUDA = `Podés preguntarme:
 • ¿Cómo registro un paciente?
 • ¿Cómo registro una visita?
@@ -68,6 +77,7 @@
 
   // Preguntas sobre datos: se responden en el navegador, sin enviarlas a la IA
   function responderDatos(consulta) {
+    if (!sesionIniciada) return null; // sin sesión no se muestran datos
     const t = limpiar(consulta);
 
     if (t.startsWith('donde esta')) {
@@ -93,6 +103,21 @@
   function responderFijo(consulta) {
     const t = limpiar(consulta);
 
+    if (!sesionIniciada) {
+      if (t.includes('cuenta') || t.includes('registr') || t.includes('crear'))
+        return 'Tocá "Crear cuenta", completá nombre, email y contraseña (mínimo 6 caracteres) y revisá tu correo para verificar la cuenta.';
+      if (t.includes('correo') || t.includes('verific') || t.includes('llego'))
+        return 'Revisá también la carpeta de spam. En la pantalla "Revisá tu correo" podés tocar "Reenviar correo".';
+      if (t.includes('contrasena') || t.includes('clave') || t.includes('olvide'))
+        return 'Por ahora la página no tiene recuperación de contraseña. Consultá al administrador del sistema.';
+      if (t.includes('sesion') || t.includes('ingresar') || t.includes('entrar'))
+        return 'Escribí tu email y contraseña y tocá "Iniciar sesión". Si es tu primera vez, creá una cuenta y verificá tu correo.';
+      if (t.includes('medivisit') || t.includes('sirve'))
+        return 'MediVisit es el sistema del Hospital Luis A. Güemes para registrar pacientes y controlar sus visitas.';
+      if (/\b(hola|buenas|buenos)\b/.test(t)) return '¡Hola! ' + AYUDA_LOGIN;
+      if (t.includes('gracias')) return '¡De nada!';
+      return 'No entendí la consulta.\n' + AYUDA_LOGIN;
+    }
     if (t.includes('informe'))
       return 'Entrá a "Informe Semanal" en el menú. Elegí la semana y descargá el PDF.';
     if (t.includes('cuant') && (t.includes('visitante') || t.includes('permit')))
@@ -150,13 +175,14 @@
     mensajes.scrollTop = mensajes.scrollHeight;
   });
 
-  // Solo se muestra con la sesión iniciada; al salir se borra la conversación
+  // Visible siempre; al cambiar el estado de la sesión se reinicia la conversación
   auth.onAuthStateChanged(user => {
-    const activo = !!(user && user.emailVerified);
-    boton.style.display = activo ? 'block' : 'none';
+    sesionIniciada = !!(user && user.emailVerified);
     caja.style.display = 'none';
     mensajes.replaceChildren();
     historial = [];
-    if (activo) agregar('¡Hola! Soy el asistente de MediVisit.\n' + AYUDA, 'chat-bot');
+    agregar(sesionIniciada
+      ? '¡Hola! Soy el asistente de MediVisit.\n' + AYUDA
+      : '¡Hola! Soy el asistente de MediVisit. Todavía no iniciaste sesión.\n' + AYUDA_LOGIN, 'chat-bot');
   });
 })();
